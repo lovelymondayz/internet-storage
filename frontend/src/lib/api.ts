@@ -35,13 +35,15 @@ export interface LinksResponse {
 }
 
 export interface TagCount {
-  tag: string;
-  count: number;
+  id: number;
+  name: string;
+  link_count: number;
 }
 
 export interface CategoryCount {
-  category: string;
-  count: number;
+  id: number;
+  name: string;
+  link_count: number;
 }
 
 export function submitLink(

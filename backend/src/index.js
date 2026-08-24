@@ -9,6 +9,21 @@ const PORT = process.env.PORT || 8084;
 app.use(cors({ origin: true }));
 app.use(express.json());
 
+// ─── Helper: parse GROUP_CONCAT string into array ──────────────────────────
+function parseCsv(val) {
+  if (!val) return [];
+  return val.split(',').map(s => s.trim()).filter(Boolean);
+}
+
+function formatLink(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    tags: parseCsv(row.tags),
+    categories: parseCsv(row.categories),
+  };
+}
+
 // ─── POST /api/links — submit a URL ─────────────────────────────────────────
 app.post('/api/links', async (req, res) => {
   try {
@@ -146,6 +161,9 @@ app.get('/api/links', (req, res) => {
 
     const rows = db.prepare(sql).all(...params);
 
+    // Format: convert GROUP_CONCAT strings to arrays
+    const links = rows.map(r => formatLink(r));
+
     // Get total count
     let countSql;
     if (q) {
@@ -156,7 +174,7 @@ app.get('/api/links', (req, res) => {
     const { total } = db.prepare(countSql).get(...(q ? [params[0]] : []));
     db.close();
 
-    res.json({ links: rows, total, limit: Number(limit), offset: Number(offset) });
+    res.json({ links, total, limit: Number(limit), offset: Number(offset) });
   } catch (err) {
     console.error('GET /api/links error:', err.message);
     res.status(500).json({ error: 'Failed to fetch links' });
@@ -180,7 +198,7 @@ app.get('/api/links/:id', (req, res) => {
     db.close();
 
     if (!link) return res.status(404).json({ error: 'Link not found' });
-    res.json(link);
+    res.json(formatLink(link));
   } catch (err) {
     console.error('GET /api/links/:id error:', err.message);
     res.status(500).json({ error: 'Failed to fetch link' });

@@ -242,8 +242,8 @@ export default function HomePage() {
             >
               <option value="">All Categories</option>
               {categories.map((c) => (
-                <option key={c.category} value={c.category}>
-                  {c.category} ({c.count})
+                <option key={c.name} value={c.name}>
+                  {c.name} ({c.link_count})
                 </option>
               ))}
             </select>
@@ -259,8 +259,8 @@ export default function HomePage() {
             >
               <option value="">All Tags</option>
               {tags.map((t) => (
-                <option key={t.tag} value={t.tag}>
-                  {t.tag} ({t.count})
+                <option key={t.name} value={t.name}>
+                  {t.name} ({t.link_count})
                 </option>
               ))}
             </select>
