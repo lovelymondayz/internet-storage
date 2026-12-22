@@ -2,6 +2,7 @@ import { Routes, Route } from "react-router-dom";
 import Header from "./components/Header";
 import HomePage from "./pages/HomePage";
 import LinkDetail from "./pages/LinkDetail";
+import NotFound from './pages/NotFound'
 
 export default function App() {
   return (
@@ -11,6 +12,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/links/:id" element={<LinkDetail />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
     </div>
