@@ -126,7 +126,7 @@ export default function HomePage() {
   return (
     <div className="space-y-8 pt-6">
       {/* URL Submission Section */}
-      <section className="rounded-2xl border border-gray-800/60 bg-gray-900/50 backdrop-blur-sm p-6">
+      <section className="rounded-xl border border-gray-800/60 bg-gray-900/50  p-6">
         <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
           <LinkIcon className="w-5 h-5 text-cyan-400" />
           Archive a Link

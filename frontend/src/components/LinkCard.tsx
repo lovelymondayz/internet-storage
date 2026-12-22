@@ -21,7 +21,7 @@ export default function LinkCard({ link }: LinkCardProps) {
   return (
     <div
       onClick={() => navigate(`/links/${link.id}`)}
-      className="group cursor-pointer rounded-xl border border-gray-800/60 bg-gray-900/50 backdrop-blur-sm overflow-hidden hover:border-cyan-500/40 hover:bg-gray-900/80 transition-all duration-300 hover:shadow-lg hover:shadow-cyan-500/5"
+      className="group cursor-pointer rounded-xl border border-gray-800/60 bg-gray-900/50  overflow-hidden hover:border-cyan-500/40 hover:bg-gray-900/80 transition-all duration-300 hover:shadow-md hover:shadow-cyan-500/5"
     >
       {/* Thumbnail */}
       <div className="h-40 bg-gray-800/50 flex items-center justify-center overflow-hidden">

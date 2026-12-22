@@ -125,7 +125,7 @@ export default function LinkDetail() {
           )}
 
           {/* Title & metadata */}
-          <div className="rounded-2xl border border-gray-800/60 bg-gray-900/50 backdrop-blur-sm p-6 space-y-4">
+          <div className="rounded-xl border border-gray-800/60 bg-gray-900/50  p-6 space-y-4">
             <h1 className="text-2xl font-bold text-gray-100 leading-tight">
               {link.title || "Untitled"}
             </h1>
@@ -164,7 +164,7 @@ export default function LinkDetail() {
           </div>
 
           {/* Tags & Categories */}
-          <div className="rounded-2xl border border-gray-800/60 bg-gray-900/50 backdrop-blur-sm p-6 space-y-4">
+          <div className="rounded-xl border border-gray-800/60 bg-gray-900/50  p-6 space-y-4">
             {link.tags && link.tags.length > 0 && (
               <div>
                 <h3 className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-2">
@@ -206,7 +206,7 @@ export default function LinkDetail() {
         {/* Sidebar */}
         <div className="space-y-4">
           {/* Notes */}
-          <div className="rounded-2xl border border-gray-800/60 bg-gray-900/50 backdrop-blur-sm p-5 space-y-3">
+          <div className="rounded-xl border border-gray-800/60 bg-gray-900/50  p-5 space-y-3">
             <h3 className="text-sm font-medium text-gray-400">Notes</h3>
             <textarea
               value={notes}
@@ -241,7 +241,7 @@ export default function LinkDetail() {
           </div>
 
           {/* Delete */}
-          <div className="rounded-2xl border border-red-900/30 bg-red-950/20 backdrop-blur-sm p-5 space-y-3">
+          <div className="rounded-xl border border-red-900/30 bg-red-950/20  p-5 space-y-3">
             <h3 className="text-sm font-medium text-red-400">Danger Zone</h3>
             {!showDeleteConfirm ? (
               <button
