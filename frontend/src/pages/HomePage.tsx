@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   LinkIcon,
   X,
@@ -15,6 +15,7 @@ import {
   getTags,
   getCategories,
   type LinkData,
+  type SavedLink,
   type TagCount,
   type CategoryCount,
 } from "../lib/api";
@@ -26,7 +27,7 @@ export default function HomePage() {
   const [urlInput, setUrlInput] = useState("");
   const [notesInput, setNotesInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [submittedLink, setSubmittedLink] = useState<LinkData | null>(null);
+  const [submittedLink, setSubmittedLink] = useState<SavedLink | null>(null);
   const [submitError, setSubmitError] = useState("");
 
   // Search & filter state
@@ -41,19 +42,31 @@ export default function HomePage() {
   const [categories, setCategories] = useState<CategoryCount[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+
+  // Only the newest request may write to the list.
+  const requestId = useRef(0);
 
   const fetchLinks = useCallback(
-    async (append = false) => {
-      if (!append) setLoading(true);
+    async (offset = 0) => {
+      const id = ++requestId.current;
+      if (!offset) setLoading(true);
       try {
         const data = await getLinks(
           searchQuery || undefined,
           selectedTag || undefined,
           selectedCategory || undefined,
           PAGE_SIZE,
-          append ? links.length : 0,
+          offset,
         );
-        if (append) {
+        if (id !== requestId.current) return;
+        // The total ignores tag and category filters, a full page does not.
+        const filtered = !searchQuery && (selectedTag || selectedCategory);
+        const seen = offset + data.links.length;
+        setHasMore(
+          filtered ? data.links.length === PAGE_SIZE : seen < data.total,
+        );
+        if (offset) {
           setLinks((prev) => [...prev, ...data.links]);
         } else {
           setLinks(data.links);
@@ -62,8 +75,10 @@ export default function HomePage() {
       } catch (err) {
         console.error("Failed to fetch links:", err);
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (id === requestId.current) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [searchQuery, selectedTag, selectedCategory],
@@ -118,10 +133,23 @@ export default function HomePage() {
 
   const handleLoadMore = () => {
     setLoadingMore(true);
-    fetchLinks(true);
+    fetchLinks(links.length);
   };
 
-  const hasMore = links.length < total;
+  // The backend uses one filter at a time: words first, then tag, then category.
+  const filterBy = (next: { q?: string; tag?: string; category?: string }) => {
+    setSearchQuery(next.q ?? "");
+    setSelectedTag(next.tag ?? "");
+    setSelectedCategory(next.category ?? "");
+  };
+
+  const count = searchQuery
+    ? total
+    : selectedTag
+      ? (tags.find((t) => t.name === selectedTag)?.link_count ?? 0)
+      : selectedCategory
+        ? (categories.find((c) => c.name === selectedCategory)?.link_count ?? 0)
+        : total;
 
   return (
     <div className="space-y-8 pt-6">
@@ -226,7 +254,7 @@ export default function HomePage() {
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => filterBy({ q: e.target.value })}
               placeholder="Search links..."
               className="w-full bg-gray-800/80 border border-gray-700/60 rounded-lg pl-10 pr-4 py-2.5 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500/60"
             />
@@ -237,7 +265,7 @@ export default function HomePage() {
             <Folder className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500 pointer-events-none" />
             <select
               value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
+              onChange={(e) => filterBy({ category: e.target.value })}
               className="appearance-none bg-gray-800/80 border border-gray-700/60 rounded-lg pl-10 pr-8 py-2.5 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500/60 min-w-[140px]"
             >
               <option value="">All Categories</option>
@@ -254,7 +282,7 @@ export default function HomePage() {
             <Hash className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500 pointer-events-none" />
             <select
               value={selectedTag}
-              onChange={(e) => setSelectedTag(e.target.value)}
+              onChange={(e) => filterBy({ tag: e.target.value })}
               className="appearance-none bg-gray-800/80 border border-gray-700/60 rounded-lg pl-10 pr-8 py-2.5 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500/60 min-w-[140px]"
             >
               <option value="">All Tags</option>
@@ -270,7 +298,7 @@ export default function HomePage() {
         {/* Results count */}
         {!loading && (
           <p className="text-xs text-gray-500">
-            {total} {total === 1 ? "link" : "links"} found
+            {count} {count === 1 ? "link" : "links"} found
           </p>
         )}
       </section>

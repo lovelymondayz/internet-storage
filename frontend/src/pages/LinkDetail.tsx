@@ -9,7 +9,13 @@ import {
   Loader2,
   Calendar,
 } from "lucide-react";
-import { getLink, updateLink, deleteLink, type LinkData } from "../lib/api";
+import {
+  getLink,
+  updateLink,
+  deleteLink,
+  parseDate,
+  type LinkData,
+} from "../lib/api";
 
 export default function LinkDetail() {
   const { id } = useParams<{ id: string }>();
@@ -42,8 +48,8 @@ export default function LinkDetail() {
     setSaving(true);
     setSaveMsg("");
     try {
-      const updated = await updateLink(id, notes);
-      setLink(updated);
+      await updateLink(id, notes);
+      setLink((prev) => prev && { ...prev, notes });
       setSaveMsg("Notes saved!");
       setTimeout(() => setSaveMsg(""), 3000);
     } catch (err: any) {
@@ -67,7 +73,7 @@ export default function LinkDetail() {
   };
 
   const formatDate = (dateStr: string) => {
-    const d = new Date(dateStr);
+    const d = parseDate(dateStr);
     return d.toLocaleDateString("en-US", {
       year: "numeric",
       month: "long",
@@ -118,7 +124,7 @@ export default function LinkDetail() {
             <div className="rounded-xl overflow-hidden border border-gray-800/60 bg-gray-900/50">
               <img
                 src={link.thumbnail}
-                alt={link.title}
+                alt=""
                 className="w-full max-h-80 object-cover"
               />
             </div>

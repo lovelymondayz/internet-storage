@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { Globe, ExternalLink } from "lucide-react";
-import type { LinkData } from "../lib/api";
+import { parseDate, type LinkData } from "../lib/api";
 
 interface LinkCardProps {
   link: LinkData;
@@ -10,7 +10,7 @@ export default function LinkCard({ link }: LinkCardProps) {
   const navigate = useNavigate();
 
   const formatDate = (dateStr: string) => {
-    const d = new Date(dateStr);
+    const d = parseDate(dateStr);
     return d.toLocaleDateString("en-US", {
       year: "numeric",
       month: "short",
@@ -28,7 +28,7 @@ export default function LinkCard({ link }: LinkCardProps) {
         {link.thumbnail ? (
           <img
             src={link.thumbnail}
-            alt={link.title}
+            alt=""
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
             onError={(e) => {
               (e.target as HTMLImageElement).style.display = "none";
