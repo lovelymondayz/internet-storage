@@ -1,22 +1,17 @@
 import { Link } from "react-router-dom";
-import { Globe, HardDrive } from "lucide-react";
+import Mark from "./Mark";
 
 export default function Header() {
   return (
-    <header className="sticky top-0 z-50  bg-gray-950/70 border-b border-gray-800/50">
-      <div className="max-w-6xl mx-auto flex items-center justify-between px-4 h-14">
+    <header className="border-b border-border bg-surface">
+      <div className="mx-auto flex h-16 max-w-6xl items-center px-4 md:px-8">
         <Link
           to="/"
-          className="flex items-center gap-2 text-lg font-semibold tracking-tight hover:text-cyan-400 transition-colors"
+          className="inline-flex min-h-11 items-center gap-2 text-lg font-semibold transition-colors duration-fast hover:text-primary"
         >
-          <HardDrive className="w-6 h-6 text-cyan-400" />
-          <span>InternetStorage</span>
+          <Mark className="size-8" />
+          InternetStorage
         </Link>
-        <nav className="flex items-center gap-4 text-sm text-gray-400">
-          <Link to="/" className="hover:text-gray-200 transition-colors">
-            Home
-          </Link>
-        </nav>
       </div>
     </header>
   );

@@ -2,13 +2,23 @@ import { Routes, Route } from "react-router-dom";
 import Header from "./components/Header";
 import HomePage from "./pages/HomePage";
 import LinkDetail from "./pages/LinkDetail";
-import NotFound from './pages/NotFound'
+import NotFound from "./pages/NotFound";
 
 export default function App() {
   return (
-    <div className="min-h-screen bg-gray-950 text-gray-100">
+    <div className="min-h-screen">
+      <a
+        href="#main"
+        className="btn btn-primary sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:px-4 focus:py-2"
+      >
+        Skip to content
+      </a>
       <Header />
-      <main className="max-w-6xl mx-auto px-4 pb-12">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="mx-auto max-w-6xl px-4 pb-16 pt-8 outline-none md:px-8"
+      >
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/links/:id" element={<LinkDetail />} />

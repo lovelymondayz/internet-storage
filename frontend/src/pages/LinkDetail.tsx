@@ -1,59 +1,79 @@
-import { useState, useEffect } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, ExternalLink, Loader2, Trash2 } from "lucide-react";
+import Thumb from "../components/Thumb";
 import {
-  ArrowLeft,
-  Globe,
-  ExternalLink,
-  Trash2,
-  Save,
-  Loader2,
-  Calendar,
-} from "lucide-react";
-import {
+  ApiError,
+  deleteLink,
   getLink,
   updateLink,
-  deleteLink,
-  parseDate,
   type LinkData,
 } from "../lib/api";
+import { formatDateTime, hostOf, titleOf } from "../lib/format";
+
+function BackLink() {
+  return (
+    <Link
+      to="/"
+      className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary hover:text-primary-active hover:underline"
+    >
+      <ArrowLeft size={20} strokeWidth={1.5} aria-hidden="true" />
+      All links
+    </Link>
+  );
+}
 
 export default function LinkDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
 
   const [link, setLink] = useState<LinkData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState<"" | "missing" | "failed">("");
 
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
-  const [saveMsg, setSaveMsg] = useState("");
+  const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(
+    null,
+  );
+
+  const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const deleteButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!id) return;
-    setLoading(true);
+    let current = true;
+    setLink(null);
+    setLoadError("");
     getLink(id)
       .then((data) => {
+        if (!current) return;
         setLink(data);
         setNotes(data.notes || "");
       })
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (!current) return;
+        setLoadError(
+          err instanceof ApiError && err.status === 404 ? "missing" : "failed",
+        );
+      });
+    return () => {
+      current = false;
+    };
   }, [id]);
 
-  const handleSaveNotes = async () => {
+  const handleSaveNotes = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!id) return;
     setSaving(true);
-    setSaveMsg("");
+    setSaveMsg(null);
     try {
       await updateLink(id, notes);
       setLink((prev) => prev && { ...prev, notes });
-      setSaveMsg("Notes saved!");
-      setTimeout(() => setSaveMsg(""), 3000);
-    } catch (err: any) {
-      setSaveMsg(err.message || "Failed to save notes");
+      setSaveMsg({ ok: true, text: "Note saved" });
+    } catch {
+      setSaveMsg({ ok: false, text: "The note was not saved. Try again." });
     } finally {
       setSaving(false);
     }
@@ -62,225 +82,189 @@ export default function LinkDetail() {
   const handleDelete = async () => {
     if (!id) return;
     setDeleting(true);
+    setDeleteError("");
     try {
       await deleteLink(id);
       navigate("/");
-    } catch (err: any) {
-      setError(err.message || "Failed to delete link");
+    } catch {
+      setDeleteError("The link was not deleted. Try again.");
       setDeleting(false);
-      setShowDeleteConfirm(false);
     }
   };
 
-  const formatDate = (dateStr: string) => {
-    const d = parseDate(dateStr);
-    return d.toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
-
-  if (loading) {
+  if (loadError) {
     return (
-      <div className="flex items-center justify-center py-32">
-        <Loader2 className="w-8 h-8 text-cyan-400 animate-spin" />
+      <div>
+        <BackLink />
+        <h1 className="mt-4 text-3xl font-semibold">
+          {loadError === "missing"
+            ? "This link is not in the archive"
+            : "The link did not load"}
+        </h1>
+        <p className="mt-2 text-text-muted">
+          {loadError === "missing"
+            ? "It may have been deleted."
+            : "The archive did not answer. Reload the page to try again."}
+        </p>
       </div>
     );
   }
 
-  if (error || !link) {
+  if (!link) {
     return (
-      <div className="text-center py-32">
-        <p className="text-red-400">{error || "Link not found"}</p>
-        <button
-          onClick={() => navigate("/")}
-          className="mt-4 text-sm text-cyan-400 hover:text-cyan-300"
-        >
-          Go back home
-        </button>
+      <div role="status">
+        <span className="sr-only">Loading the link</span>
+        <div className="mt-16 h-64 animate-pulse rounded-xl bg-surface-alt" />
       </div>
     );
   }
+
+  const facts: [string, string][] = [
+    ["Site", link.site_name || hostOf(link.url)],
+    ["Saved", formatDateTime(link.created_at)],
+  ];
+  if (link.tags.length) facts.push(["Tags", link.tags.join(", ")]);
 
   return (
-    <div className="space-y-6 pt-6">
-      {/* Back button */}
-      <button
-        onClick={() => navigate("/")}
-        className="inline-flex items-center gap-1.5 text-sm text-gray-400 hover:text-gray-200 transition-colors"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        Back to all links
-      </button>
+    <div>
+      <BackLink />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Main content */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Thumbnail */}
-          {link.thumbnail && (
-            <div className="rounded-xl overflow-hidden border border-gray-800/60 bg-gray-900/50">
-              <img
-                src={link.thumbnail}
-                alt=""
-                className="w-full max-h-80 object-cover"
-              />
-            </div>
-          )}
-
-          {/* Title & metadata */}
-          <div className="rounded-xl border border-gray-800/60 bg-gray-900/50  p-6 space-y-4">
-            <h1 className="text-2xl font-bold text-gray-100 leading-tight">
-              {link.title || "Untitled"}
-            </h1>
-
-            {link.site_name && (
-              <span className="inline-flex items-center gap-1.5 text-sm text-cyan-400 bg-cyan-500/10 px-3 py-1 rounded-full">
-                <ExternalLink className="w-4 h-4" />
-                {link.site_name}
-              </span>
+      <div className="mt-4 grid gap-8 lg:grid-cols-3">
+        <article className="min-w-0 lg:col-span-2">
+          <div className="flex gap-1 overflow-hidden" aria-label="Category" role="group">
+            {(link.categories.length ? link.categories : ["Other"]).map(
+              (category, i) => (
+                <span
+                  key={category}
+                  className={`index-tab ${i === 0 ? "index-tab-front" : "index-tab-back"}`}
+                >
+                  {category}
+                </span>
+              ),
             )}
+          </div>
+          <div className="sheet rounded-tr-xl p-4 md:p-8">
+            <h1 className="wrap-anywhere text-2xl font-semibold md:text-3xl">
+              {titleOf(link)}
+            </h1>
+            {link.description && (
+              <p className="mt-4 max-w-prose whitespace-pre-line wrap-anywhere">
+                {link.description}
+              </p>
+            )}
+            <Thumb
+              link={link}
+              letter={false}
+              className="mt-6 h-48 w-full md:h-72"
+            />
 
-            {/* URL */}
             <a
               href={link.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-sm text-blue-400 hover:text-blue-300 break-all"
+              className="btn btn-primary mt-6 w-full sm:w-auto"
             >
-              <Globe className="w-4 h-4 flex-shrink-0" />
-              {link.url}
-              <ExternalLink className="w-3 h-3" />
+              Open the page
+              <ExternalLink size={20} strokeWidth={1.5} aria-hidden="true" />
+              <span className="sr-only">(new tab)</span>
             </a>
+            <p className="mt-2 wrap-anywhere text-sm text-text-muted">{link.url}</p>
 
-            {/* Description */}
-            {link.description && (
-              <p className="text-gray-300 leading-relaxed">
-                {link.description}
-              </p>
-            )}
-
-            {/* Date */}
-            <div className="flex items-center gap-1.5 text-xs text-gray-500">
-              <Calendar className="w-3.5 h-3.5" />
-              Archived {formatDate(link.created_at)}
-            </div>
-          </div>
-
-          {/* Tags & Categories */}
-          <div className="rounded-xl border border-gray-800/60 bg-gray-900/50  p-6 space-y-4">
-            {link.tags && link.tags.length > 0 && (
-              <div>
-                <h3 className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-2">
-                  Tags
-                </h3>
-                <div className="flex flex-wrap gap-2">
-                  {link.tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="text-sm bg-gray-800 text-gray-300 px-3 py-1 rounded-full"
-                    >
-                      {tag}
-                    </span>
-                  ))}
+            <dl className="mt-6 border-t border-border">
+              {facts.map(([name, value]) => (
+                <div
+                  key={name}
+                  className="flex gap-4 border-b border-border py-3 text-sm last:border-b-0 last:pb-0"
+                >
+                  <dt className="w-16 shrink-0 text-text-muted">{name}</dt>
+                  <dd className="min-w-0 wrap-anywhere">{value}</dd>
                 </div>
-              </div>
-            )}
-
-            {link.categories && link.categories.length > 0 && (
-              <div>
-                <h3 className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-2">
-                  Categories
-                </h3>
-                <div className="flex flex-wrap gap-2">
-                  {link.categories.map((cat) => (
-                    <span
-                      key={cat}
-                      className="text-sm bg-indigo-500/10 text-indigo-400 px-3 py-1 rounded-full border border-indigo-500/20"
-                    >
-                      {cat}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
+              ))}
+            </dl>
           </div>
-        </div>
+        </article>
 
-        {/* Sidebar */}
-        <div className="space-y-4">
-          {/* Notes */}
-          <div className="rounded-xl border border-gray-800/60 bg-gray-900/50  p-5 space-y-3">
-            <h3 className="text-sm font-medium text-gray-400">Notes</h3>
+        <div className="lg:pt-11">
+          <form onSubmit={handleSaveNotes}>
+            <label htmlFor="notes" className="text-lg font-semibold">
+              Note
+            </label>
             <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Add your notes here..."
+              id="notes"
               rows={6}
-              className="w-full bg-gray-800/80 border border-gray-700/60 rounded-lg px-3 py-2 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500/60 resize-none"
+              value={notes}
+              onChange={(e) => {
+                setNotes(e.target.value);
+                setSaveMsg(null);
+              }}
+              aria-describedby="notes-help"
+              className="field mt-2 resize-y"
             />
-            <button
-              onClick={handleSaveNotes}
-              disabled={saving}
-              className="w-full px-4 py-2 bg-cyan-600 hover:bg-cyan-500 disabled:bg-gray-700 disabled:text-gray-500 text-white rounded-lg font-medium text-sm transition-all duration-200 flex items-center justify-center gap-2"
-            >
-              {saving ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Save className="w-4 h-4" />
-              )}
-              {saving ? "Saving..." : "Save Notes"}
-            </button>
-            {saveMsg && (
+            <p id="notes-help" className="mt-1 text-sm text-text-muted">
+              Anyone who can open this site can read it.
+            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-4">
+              <button type="submit" disabled={saving} className="btn btn-outline">
+                {saving && (
+                  <Loader2 size={20} strokeWidth={1.5} aria-hidden="true" className="animate-spin" />
+                )}
+                {saving ? "Saving" : "Save note"}
+              </button>
               <p
-                className={`text-xs text-center ${
-                  saveMsg === "Notes saved!"
-                    ? "text-emerald-400"
-                    : "text-red-400"
-                }`}
+                role="status"
+                className={`text-sm ${saveMsg?.ok ? "text-success-strong" : "text-danger-strong"}`}
               >
-                {saveMsg}
+                {saveMsg?.text}
               </p>
-            )}
-          </div>
+            </div>
+          </form>
 
-          {/* Delete */}
-          <div className="rounded-xl border border-red-900/30 bg-red-950/20  p-5 space-y-3">
-            <h3 className="text-sm font-medium text-red-400">Danger Zone</h3>
-            {!showDeleteConfirm ? (
+          <div className="mt-8 border-t border-border pt-6">
+            {!confirming ? (
               <button
-                onClick={() => setShowDeleteConfirm(true)}
-                className="w-full px-4 py-2 bg-red-600/20 hover:bg-red-600/30 border border-red-600/30 text-red-400 rounded-lg font-medium text-sm transition-all duration-200 flex items-center justify-center gap-2"
+                ref={deleteButton}
+                type="button"
+                onClick={() => setConfirming(true)}
+                className="btn btn-danger"
               >
-                <Trash2 className="w-4 h-4" />
-                Delete Link
+                <Trash2 size={20} strokeWidth={1.5} aria-hidden="true" />
+                Delete link
               </button>
             ) : (
-              <div className="space-y-2">
-                <p className="text-xs text-red-400/80">
-                  Are you sure? This cannot be undone.
+              <div role="group" aria-labelledby="delete-question">
+                <p id="delete-question" className="font-semibold">
+                  Delete this link and its note?
                 </p>
-                <div className="flex gap-2">
+                <p className="mt-1 text-sm text-text-muted">
+                  You cannot undo this.
+                </p>
+                <div className="mt-4 flex flex-wrap gap-2">
                   <button
+                    type="button"
                     onClick={handleDelete}
                     disabled={deleting}
-                    className="flex-1 px-3 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg font-medium text-xs transition-all duration-200 flex items-center justify-center gap-1"
+                    className="btn btn-danger"
                   >
-                    {deleting ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      "Confirm"
-                    )}
+                    {deleting ? "Deleting" : "Delete"}
                   </button>
                   <button
-                    onClick={() => setShowDeleteConfirm(false)}
-                    className="flex-1 px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg font-medium text-xs transition-all duration-200"
+                    type="button"
+                    autoFocus
+                    onClick={() => {
+                      setConfirming(false);
+                      setDeleteError("");
+                      requestAnimationFrame(() => deleteButton.current?.focus());
+                    }}
+                    className="btn btn-outline"
                   >
-                    Cancel
+                    Keep it
                   </button>
                 </div>
+                {deleteError && (
+                  <p role="alert" className="mt-2 text-sm text-danger-strong">
+                    {deleteError}
+                  </p>
+                )}
               </div>
             )}
           </div>

@@ -1,47 +1,50 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Loader2, Search } from "lucide-react";
+import IndexTabs from "../components/IndexTabs";
+import LinkRow from "../components/LinkRow";
+import SaveForm from "../components/SaveForm";
 import {
-  LinkIcon,
-  X,
-  Search,
-  Loader2,
-  ExternalLink,
-  Hash,
-  Folder,
-} from "lucide-react";
-import LinkCard from "../components/LinkCard";
-import {
-  submitLink,
+  getCategories,
   getLinks,
   getTags,
-  getCategories,
-  type LinkData,
-  type SavedLink,
-  type TagCount,
   type CategoryCount,
+  type LinkData,
+  type TagCount,
 } from "../lib/api";
+import { monthOf } from "../lib/format";
 
 const PAGE_SIZE = 12;
+const SEARCH_DELAY = 250;
+
+/** The backend uses one filter at a time, so the page keeps only one. */
+type Filter = { q: string; tag: string; category: string };
+const NO_FILTER: Filter = { q: "", tag: "", category: "" };
+
+function groupByMonth(links: LinkData[]) {
+  const groups: { month: string; links: LinkData[] }[] = [];
+  for (const link of links) {
+    const month = monthOf(link.created_at);
+    const last = groups[groups.length - 1];
+    if (last?.month === month) last.links.push(link);
+    else groups.push({ month, links: [link] });
+  }
+  return groups;
+}
 
 export default function HomePage() {
-  // URL submission state
-  const [urlInput, setUrlInput] = useState("");
-  const [notesInput, setNotesInput] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [submittedLink, setSubmittedLink] = useState<SavedLink | null>(null);
-  const [submitError, setSubmitError] = useState("");
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<Filter>(NO_FILTER);
 
-  // Search & filter state
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedTag, setSelectedTag] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("");
-
-  // Data state
   const [links, setLinks] = useState<LinkData[]>([]);
   const [total, setTotal] = useState(0);
+  const [archiveSize, setArchiveSize] = useState<number | null>(null);
   const [tags, setTags] = useState<TagCount[]>([]);
   const [categories, setCategories] = useState<CategoryCount[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
   const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
   const [hasMore, setHasMore] = useState(false);
 
   // Only the newest request may write to the list.
@@ -50,38 +53,38 @@ export default function HomePage() {
   const fetchLinks = useCallback(
     async (offset = 0) => {
       const id = ++requestId.current;
-      if (!offset) setLoading(true);
+      setMoreFailed(false);
+      setLoadingMore(offset > 0);
+      if (!offset) setStatus("loading");
       try {
         const data = await getLinks(
-          searchQuery || undefined,
-          selectedTag || undefined,
-          selectedCategory || undefined,
+          filter.q || undefined,
+          filter.tag || undefined,
+          filter.category || undefined,
           PAGE_SIZE,
           offset,
         );
         if (id !== requestId.current) return;
         // The total ignores tag and category filters, a full page does not.
-        const filtered = !searchQuery && (selectedTag || selectedCategory);
         const seen = offset + data.links.length;
         setHasMore(
-          filtered ? data.links.length === PAGE_SIZE : seen < data.total,
+          filter.tag || filter.category
+            ? data.links.length === PAGE_SIZE
+            : seen < data.total,
         );
-        if (offset) {
-          setLinks((prev) => [...prev, ...data.links]);
-        } else {
-          setLinks(data.links);
-        }
+        setLinks((prev) => (offset ? [...prev, ...data.links] : data.links));
         setTotal(data.total);
-      } catch (err) {
-        console.error("Failed to fetch links:", err);
+        if (!filter.q) setArchiveSize(data.total);
+        setStatus("ready");
+      } catch {
+        if (id !== requestId.current) return;
+        if (offset) setMoreFailed(true);
+        else setStatus("error");
       } finally {
-        if (id === requestId.current) {
-          setLoading(false);
-          setLoadingMore(false);
-        }
+        if (id === requestId.current) setLoadingMore(false);
       }
     },
-    [searchQuery, selectedTag, selectedCategory],
+    [filter],
   );
 
   const fetchFilters = useCallback(async () => {
@@ -92,8 +95,8 @@ export default function HomePage() {
       ]);
       setTags(tagsData);
       setCategories(catsData);
-    } catch (err) {
-      console.error("Failed to fetch filters:", err);
+    } catch {
+      // The list shows its own error. Without counts it still works.
     }
   }, []);
 
@@ -105,242 +108,220 @@ export default function HomePage() {
     fetchLinks();
   }, [fetchLinks]);
 
-  // Submit URL
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!urlInput.trim()) return;
-    setSubmitting(true);
-    setSubmitError("");
-    setSubmittedLink(null);
-    try {
-      const link = await submitLink(
-        urlInput.trim(),
-        notesInput.trim() || undefined,
-      );
-      setSubmittedLink(link);
-      setUrlInput("");
-      setNotesInput("");
-      // Refresh list
-      fetchLinks();
-      // Refresh filters
-      fetchFilters();
-    } catch (err: any) {
-      setSubmitError(err.message || "Failed to submit link");
-    } finally {
-      setSubmitting(false);
-    }
+  useEffect(() => {
+    if (search.trim() === filter.q) return;
+    const timer = setTimeout(
+      () => setFilter({ ...NO_FILTER, q: search.trim() }),
+      SEARCH_DELAY,
+    );
+    return () => clearTimeout(timer);
+    // A tab or tag clears the search itself; only typing starts the timer.
+  }, [search]);
+
+  const filterBy = (next: Partial<Filter>) => {
+    setSearch(next.q ?? "");
+    setFilter({ ...NO_FILTER, ...next });
   };
 
-  const handleLoadMore = () => {
-    setLoadingMore(true);
-    fetchLinks(links.length);
-  };
+  const count = filter.tag
+    ? tags.find((t) => t.name === filter.tag)?.link_count
+    : filter.category
+      ? categories.find((c) => c.name === filter.category)?.link_count
+      : total;
 
-  // The backend uses one filter at a time: words first, then tag, then category.
-  const filterBy = (next: { q?: string; tag?: string; category?: string }) => {
-    setSearchQuery(next.q ?? "");
-    setSelectedTag(next.tag ?? "");
-    setSelectedCategory(next.category ?? "");
-  };
-
-  const count = searchQuery
-    ? total
-    : selectedTag
-      ? (tags.find((t) => t.name === selectedTag)?.link_count ?? 0)
-      : selectedCategory
-        ? (categories.find((c) => c.name === selectedCategory)?.link_count ?? 0)
-        : total;
+  const filtered = Boolean(filter.q || filter.tag || filter.category);
+  const usedTags = tags.filter((t) => t.link_count > 0);
 
   return (
-    <div className="space-y-8 pt-6">
-      {/* URL Submission Section */}
-      <section className="rounded-xl border border-gray-800/60 bg-gray-900/50  p-6">
-        <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-          <LinkIcon className="w-5 h-5 text-cyan-400" />
-          Archive a Link
+    <div className="grid gap-12 lg:grid-cols-3">
+      <div className="lg:sticky lg:top-8 lg:self-start">
+        <SaveForm
+          onSaved={() => {
+            fetchLinks();
+            fetchFilters();
+          }}
+        />
+      </div>
+
+      <section aria-labelledby="list-heading" className="min-w-0 lg:col-span-2">
+        <h2 id="list-heading" className="text-2xl font-semibold">
+          Your links
         </h2>
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <div className="flex gap-2">
-            <input
-              type="url"
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="https://example.com/article"
-              className="flex-1 bg-gray-800/80 border border-gray-700/60 rounded-lg px-4 py-3 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500/60"
-              required
-            />
-            <button
-              type="submit"
-              disabled={submitting || !urlInput.trim()}
-              className="px-6 py-3 bg-cyan-600 hover:bg-cyan-500 disabled:bg-gray-700 disabled:text-gray-500 text-white rounded-lg font-medium text-sm transition-all duration-200 flex items-center gap-2"
-            >
-              {submitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <LinkIcon className="w-4 h-4" />
-              )}
-              {submitting ? "Archiving..." : "Archive"}
-            </button>
-          </div>
-          <textarea
-            value={notesInput}
-            onChange={(e) => setNotesInput(e.target.value)}
-            placeholder="Optional notes..."
-            rows={2}
-            className="w-full bg-gray-800/80 border border-gray-700/60 rounded-lg px-4 py-2.5 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500/60 resize-none"
-          />
-        </form>
 
-        {/* Submit error */}
-        {submitError && (
-          <div className="mt-3 text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-4 py-2">
-            {submitError}
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+          <div className="flex-1">
+            <label htmlFor="search" className="text-sm font-semibold">
+              Search titles, descriptions and notes
+            </label>
+            <div className="relative mt-1">
+              <Search
+                size={20}
+                strokeWidth={1.5}
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted"
+              />
+              <input
+                id="search"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="field pl-10"
+              />
+            </div>
           </div>
-        )}
-
-        {/* Submitted link preview */}
-        {submittedLink && (
-          <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-emerald-400 uppercase tracking-wider">
-                Archived Successfully
-              </span>
-              <button
-                onClick={() => setSubmittedLink(null)}
-                className="text-gray-500 hover:text-gray-300"
+          {usedTags.length > 0 && (
+            <div className="sm:w-48">
+              <label htmlFor="tag" className="text-sm font-semibold">
+                Tag
+              </label>
+              <select
+                id="tag"
+                value={filter.tag}
+                onChange={(e) => filterBy({ tag: e.target.value })}
+                className="field mt-1"
               >
-                <X className="w-4 h-4" />
-              </button>
+                <option value="">Any tag</option>
+                {usedTags.map((t) => (
+                  <option key={t.name} value={t.name}>
+                    {t.name} ({t.link_count})
+                  </option>
+                ))}
+              </select>
             </div>
-            <div className="flex gap-4">
-              {submittedLink.thumbnail && (
-                <img
-                  src={submittedLink.thumbnail}
-                  alt=""
-                  className="w-20 h-14 object-cover rounded-lg flex-shrink-0"
-                />
-              )}
-              <div className="min-w-0 flex-1">
-                <h4 className="font-medium text-sm truncate">
-                  {submittedLink.title || "Untitled"}
-                </h4>
-                {submittedLink.description && (
-                  <p className="text-xs text-gray-400 line-clamp-2 mt-1">
-                    {submittedLink.description}
-                  </p>
-                )}
-                <div className="flex items-center gap-2 mt-2">
-                  {submittedLink.tags?.slice(0, 3).map((t) => (
-                    <span
-                      key={t}
-                      className="text-[10px] bg-gray-800 text-gray-400 px-1.5 py-0.5 rounded"
-                    >
-                      {t}
-                    </span>
-                  ))}
-                </div>
+          )}
+        </div>
+
+        <div className="mt-6">
+          <IndexTabs
+            categories={categories}
+            total={archiveSize}
+            selected={filter.category}
+            active={!filter.q && !filter.tag}
+            onSelect={(category) => filterBy({ category })}
+          />
+          <div className="sheet rounded-tr-xl" aria-busy={status === "loading"}>
+            <p role="status" className="sr-only">
+              {status === "ready" && count !== undefined
+                ? `${count} ${count === 1 ? "link" : "links"}`
+                : ""}
+            </p>
+
+            {status === "error" ? (
+              <div className="px-4 py-12 md:px-6">
+                <p className="text-lg font-semibold">The links did not load</p>
+                <p className="mt-1 text-text-muted">
+                  The archive did not answer. Try again in a moment.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    fetchLinks();
+                    fetchFilters();
+                  }}
+                  className="btn btn-outline mt-4"
+                >
+                  Try again
+                </button>
               </div>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* Search & Filters */}
-      <section className="space-y-4">
-        <div className="flex flex-col sm:flex-row gap-3">
-          {/* Search bar */}
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => filterBy({ q: e.target.value })}
-              placeholder="Search links..."
-              className="w-full bg-gray-800/80 border border-gray-700/60 rounded-lg pl-10 pr-4 py-2.5 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500/60"
-            />
-          </div>
-
-          {/* Category filter */}
-          <div className="relative">
-            <Folder className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500 pointer-events-none" />
-            <select
-              value={selectedCategory}
-              onChange={(e) => filterBy({ category: e.target.value })}
-              className="appearance-none bg-gray-800/80 border border-gray-700/60 rounded-lg pl-10 pr-8 py-2.5 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500/60 min-w-[140px]"
-            >
-              <option value="">All Categories</option>
-              {categories.map((c) => (
-                <option key={c.name} value={c.name}>
-                  {c.name} ({c.link_count})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Tag filter */}
-          <div className="relative">
-            <Hash className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500 pointer-events-none" />
-            <select
-              value={selectedTag}
-              onChange={(e) => filterBy({ tag: e.target.value })}
-              className="appearance-none bg-gray-800/80 border border-gray-700/60 rounded-lg pl-10 pr-8 py-2.5 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500/60 min-w-[140px]"
-            >
-              <option value="">All Tags</option>
-              {tags.map((t) => (
-                <option key={t.name} value={t.name}>
-                  {t.name} ({t.link_count})
-                </option>
-              ))}
-            </select>
+            ) : status === "loading" && links.length === 0 ? (
+              <div aria-hidden="true">
+                {[0, 1, 2, 3].map((i) => (
+                  <div
+                    key={i}
+                    className="flex gap-4 border-b border-border px-4 py-4 last:border-b-0 md:px-6"
+                  >
+                    <div className="hidden h-16 w-24 animate-pulse rounded-md bg-surface-alt sm:block" />
+                    <div className="flex-1 space-y-2 py-1">
+                      <div className="h-4 w-2/3 animate-pulse rounded-sm bg-surface-alt" />
+                      <div className="h-4 w-full animate-pulse rounded-sm bg-surface-alt" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : links.length === 0 ? (
+              <div className="px-4 py-12 md:px-6">
+                <p className="text-lg font-semibold wrap-anywhere">
+                  {filter.q
+                    ? `Nothing matches "${filter.q}"`
+                    : filtered
+                      ? "No links here"
+                      : "Nothing filed yet"}
+                </p>
+                <p className="mt-1 text-text-muted">
+                  {filter.q
+                    ? "Search looks for whole words: \"book\" does not find \"bookmark\"."
+                    : filtered
+                      ? "The links in this group may have been deleted."
+                      : "Paste a web address in the form and it shows up here."}
+                </p>
+                {filtered && (
+                  <button
+                    type="button"
+                    onClick={() => filterBy({})}
+                    className="btn btn-outline mt-4"
+                  >
+                    Show all links
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div
+                className={`transition-opacity duration-base ${status === "loading" ? "opacity-60" : ""}`}
+              >
+                {(filter.q || filter.tag) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 md:px-6">
+                    <p className="text-sm wrap-anywhere">
+                      {count} {count === 1 ? "link" : "links"}{" "}
+                      {filter.q ? `with "${filter.q}"` : `tagged ${filter.tag}`}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => filterBy({})}
+                      className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline hover:text-primary-active"
+                    >
+                      Show all links
+                    </button>
+                  </div>
+                )}
+                {groupByMonth(links).map((group) => (
+                  <section key={group.month} aria-label={group.month}>
+                    <p
+                      aria-hidden="true"
+                      className="border-b border-border bg-surface-alt px-4 py-2 text-xs font-semibold md:px-6"
+                    >
+                      {group.month}
+                    </p>
+                    <ul className="border-b border-border">
+                      {group.links.map((link) => (
+                        <LinkRow key={link.id} link={link} />
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Results count */}
-        {!loading && (
-          <p className="text-xs text-gray-500">
-            {count} {count === 1 ? "link" : "links"} found
-          </p>
-        )}
-      </section>
-
-      {/* Link Grid */}
-      <section>
-        {loading ? (
-          <div className="flex items-center justify-center py-20">
-            <Loader2 className="w-8 h-8 text-cyan-400 animate-spin" />
-          </div>
-        ) : links.length === 0 ? (
-          <div className="text-center py-20">
-            <ExternalLink className="w-12 h-12 text-gray-700 mx-auto mb-4" />
-            <p className="text-gray-500 text-sm">
-              No links yet. Paste a URL above to get started.
-            </p>
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {links.map((link) => (
-                <LinkCard key={link.id} link={link} />
-              ))}
-            </div>
-
-            {/* Load more */}
-            {hasMore && (
-              <div className="flex justify-center mt-8">
-                <button
-                  onClick={handleLoadMore}
-                  disabled={loadingMore}
-                  className="px-6 py-2.5 bg-gray-800/80 hover:bg-gray-700/80 border border-gray-700/60 rounded-lg text-sm text-gray-300 font-medium transition-all duration-200 flex items-center gap-2 disabled:opacity-50"
-                >
-                  {loadingMore ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    "Load More"
-                  )}
-                </button>
-              </div>
+        {status !== "error" && hasMore && links.length > 0 && (
+          <div className="mt-6">
+            <button
+              type="button"
+              onClick={() => fetchLinks(links.length)}
+              disabled={loadingMore}
+              className="btn btn-outline w-full sm:w-auto"
+            >
+              {loadingMore && (
+                <Loader2 size={20} strokeWidth={1.5} aria-hidden="true" className="animate-spin" />
+              )}
+              {loadingMore ? "Loading" : "Load older links"}
+            </button>
+            {moreFailed && (
+              <p role="alert" className="mt-2 text-sm text-danger-strong">
+                The older links did not load. Try again.
+              </p>
             )}
-          </>
+          </div>
         )}
       </section>
     </div>
