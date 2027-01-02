@@ -5,7 +5,7 @@ services:
       dockerfile: Dockerfile
     container_name: internet-storage-backend
     ports:
-      - "8084:8084"
+      - "127.0.0.1:8084:8084"
     volumes:
       - ./database:/app/database
     env_file:
